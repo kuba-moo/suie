@@ -29,6 +29,7 @@ upstream_pr_group = {
     "fw@strlen.de",
     "johannes@sipsolutions.net",
     "luiz.dentz@gmail.com",
+    "mkl@pengutronix.de",
 }
 UPSTREAM_PR_MIN_FORWARDED = 0.5
 
