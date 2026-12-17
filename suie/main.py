@@ -493,7 +493,7 @@ class SuieApp:
 
     def _check_full_poll(self) -> bool:
         """
-        Run the full event poll if it is due
+        Run the full event poll, and the mail events ones, if they are due
 
         Returns:
             True if state was updated, False otherwise
@@ -507,7 +507,12 @@ class SuieApp:
 
         logger.info("Polling for events of every category...")
         self.last_full_poll = now
-        return self.poller.poll_events()
+        state_changed = self.poller.poll_events()
+
+        if self.poller.poll_mail_events():
+            state_changed = True
+
+        return state_changed
 
     def _check_confirmation_queue(self):
         """Sweep the confirmation queue once an hour"""

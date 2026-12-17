@@ -61,6 +61,7 @@ class StateManager:
         # Tracking
         self.last_event_id: Optional[int] = None
         self.last_state_event_id: Optional[int] = None
+        self.last_mail_event_ids: Dict[str, int] = {}  # category -> event_id
         self.last_update: Optional[datetime] = None
         self.active_series_ids: Set[int] = set()
 
@@ -275,6 +276,7 @@ class StateManager:
             'cover_comments_count': sum(len(comments) for comments in self.cover_comments.values()),
             'last_event_id': self.last_event_id,
             'last_state_event_id': self.last_state_event_id,
+            'last_mail_event_ids': dict(self.last_mail_event_ids),
             'pending_confirmations': len(self.pending_confirmations),
             'last_update': self.last_update.isoformat() if self.last_update else None
         }
