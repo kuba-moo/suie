@@ -12,6 +12,10 @@ logger = logging.getLogger(__name__)
 
 PATCH_STATE_CHANGED = 'patch-state-changed'
 
+# Patchwork can date these in another timezone than the events from the web and
+# the API: sorted by date, the full poll stops before reaching them.
+MAIL_CATEGORIES = ('series-completed', 'patch-comment-created', 'cover-comment-created')
+
 
 class PatchworkPoller:
     """Polls Patchwork for events and updates state"""
@@ -45,8 +49,8 @@ class PatchworkPoller:
         latest_events = self.client.get_events(self.project, per_page=1, single_page=True)
 
         # Event IDs are global, so the newest event of any category is also a
-        # valid baseline for the patch-state-changed poll. Saves a second,
-        # much slower, request here.
+        # valid baseline for the polls by category. Saves more, much slower,
+        # requests here.
         if latest_events:
             baseline_event_id = latest_events[0].get('id', 0)
             logger.info("Baseline event ID: %d (will only process events after this)", baseline_event_id)
@@ -56,6 +60,8 @@ class PatchworkPoller:
             self.state.last_event_id = 0
 
         self.state.last_state_event_id = self.state.last_event_id
+        self.state.last_mail_event_ids = dict.fromkeys(MAIL_CATEGORIES,
+                                                       self.state.last_event_id)
 
         # Calculate the cutoff date for series
         cutoff = datetime.utcnow() - timedelta(days=lookback_days)
@@ -202,7 +208,8 @@ class PatchworkPoller:
         Poll for new events of every category and update state
 
         Doubles as the check on poll_state_events(): any state change it sees
-        clears that event off the confirmation queue.
+        clears that event off the confirmation queue. The events from
+        MAIL_CATEGORIES are left to poll_mail_events().
 
         Returns:
             True if state was updated, False otherwise
@@ -232,10 +239,11 @@ class PatchworkPoller:
                 logger.warning("Event without ID found, skipping: %s", event)
                 continue
 
-            if self._process_event(event):
+            category = event.get('category')
+            if category not in MAIL_CATEGORIES and self._process_event(event):
                 state_changed = True
 
-            if event.get('category') == PATCH_STATE_CHANGED:
+            if category == PATCH_STATE_CHANGED:
                 if self.state.confirm_event(event_id):
                     confirmed += 1
 
@@ -246,6 +254,41 @@ class PatchworkPoller:
         if confirmed:
             logger.debug("Confirmed %d state change event(s), %d still pending",
                          confirmed, len(self.state.pending_confirmations))
+
+        return state_changed
+
+    def poll_mail_events(self) -> bool:
+        """
+        Poll for new events from MAIL_CATEGORIES, one by one, and update state
+
+        Returns:
+            True if state was updated, False otherwise
+        """
+        state_changed = False
+
+        for category in MAIL_CATEGORIES:
+            since_id = self.state.last_mail_event_ids.get(category)
+            logger.debug("Fetching %s events since ID %s", category, since_id)
+
+            try:
+                events = self.client.get_events(self.project, since_id=since_id,
+                                                category=category)
+            except Exception as e:
+                logger.error("Failed to poll %s events: %s", category, e)
+                continue
+
+            if not events:
+                logger.debug("No new %s events", category)
+                continue
+
+            logger.info("Processing %d %s events", len(events), category)
+
+            # Process events from oldest to newest (the API returns newest first)
+            for event in reversed(events):
+                if self._process_event(event):
+                    state_changed = True
+
+                self.state.last_mail_event_ids[category] = event['id']
 
         return state_changed
 
