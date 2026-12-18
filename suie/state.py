@@ -204,7 +204,7 @@ class StateManager:
         Returns:
             List of active series, sorted by date (newest first)
         """
-        cutoff = datetime.utcnow() - timedelta(days=lookback_days)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)
         active = []
 
         for series_id in self.active_series_ids:
@@ -220,6 +220,8 @@ class StateManager:
             try:
                 # Parse ISO8601 date
                 series_date = datetime.fromisoformat(date_str.replace('Z', '+00:00'))
+                if series_date.tzinfo is None:
+                    series_date = series_date.replace(tzinfo=timezone.utc)
 
                 # Check if within lookback period
                 if series_date >= cutoff:
